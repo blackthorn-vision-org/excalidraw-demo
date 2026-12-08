@@ -1771,3 +1771,28 @@ describe("restoreLibraryItems creation timestamps", () => {
     },
   );
 });
+
+describe("restoreLibraryItems libraryName", () => {
+  const restoreWithName = (libraryName: unknown) =>
+    restore.restoreLibraryItems(
+      [
+        {
+          id: "item",
+          status: "unpublished",
+          created: 1,
+          elements: [API.createElement({ type: "rectangle" })],
+          libraryName,
+        } as unknown as LibraryItem,
+      ],
+      "unpublished",
+    )[0];
+
+  it("drops non-string and blank library names", () => {
+    expect(restoreWithName(42)).not.toHaveProperty("libraryName");
+    expect(restoreWithName("  ")).not.toHaveProperty("libraryName");
+  });
+
+  it("keeps a trimmed library name", () => {
+    expect(restoreWithName(" AWS ").libraryName).toBe("AWS");
+  });
+});

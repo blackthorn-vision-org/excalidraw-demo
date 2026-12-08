@@ -165,9 +165,71 @@ describe("library", () => {
           elements: [expect.objectContaining({ id: "A" })],
           id: expect.any(String),
           created: expect.any(Number),
+          libraryName: "fixture library",
         },
       ]);
     });
+  });
+
+  it("re-importing the same library does not duplicate items", async () => {
+    for (let i = 0; i < 2; i++) {
+      await API.drop([
+        {
+          kind: "file",
+          type: MIME_TYPES.excalidrawlib,
+          file: await API.loadFile("./fixtures/fixture_library.excalidrawlib"),
+        },
+      ]);
+      await waitFor(async () => {
+        expect(await h.app.library.getLatestLibrary()).toHaveLength(1);
+      });
+    }
+    const [item] = await h.app.library.getLatestLibrary();
+    expect(item.libraryName).toBe("fixture library");
+  });
+
+  it("updateLibrary tags only untagged items with libraryName", async () => {
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          {
+            id: "A",
+            status: "unpublished",
+            created: 1,
+            elements: [API.createElement({ type: "rectangle", id: "A1" })],
+          },
+          {
+            id: "B",
+            status: "unpublished",
+            created: 1,
+            libraryName: "Kept",
+            elements: [API.createElement({ type: "ellipse", id: "B1" })],
+          },
+        ],
+        libraryName: "New",
+        merge: true,
+      }),
+    );
+    const items = await h.app.library.getLatestLibrary();
+    expect(items.find((item) => item.id === "A")?.libraryName).toBe("New");
+    expect(items.find((item) => item.id === "B")?.libraryName).toBe("Kept");
+  });
+
+  it("updateLibrary without libraryName and non-File source leaves items untagged", async () => {
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          {
+            id: "A",
+            status: "unpublished",
+            created: 1,
+            elements: [API.createElement({ type: "rectangle", id: "A1" })],
+          },
+        ],
+      }),
+    );
+    const [item] = await h.app.library.getLatestLibrary();
+    expect(item).not.toHaveProperty("libraryName");
   });
 
   // NOTE: mocked to test logic, not actual drag&drop via UI
