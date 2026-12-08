@@ -128,23 +128,39 @@ export default function LibraryMenuItems({
     ReadonlySet<string>
   >(new Set());
 
-  const toggleLibraryCollapsed = useCallback((name: string) => {
-    setCollapsedLibraries((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(name)) {
+  const toggleLibraryCollapsed = useCallback(
+    (name: string) => {
+      const isCollapsing = !collapsedLibraries.has(name);
+      const next = new Set(collapsedLibraries);
+      if (isCollapsing) {
         next.add(name);
+        // don't keep hidden items selected (they'd be inserted/removed
+        // without the user seeing them)
+        const hiddenIds = new Set(
+          groups.libraries
+            .find((library) => library.name === name)
+            ?.items.map((item) => item.id),
+        );
+        if (selectedItems.some((id) => hiddenIds.has(id))) {
+          onSelectItems(selectedItems.filter((id) => !hiddenIds.has(id)));
+        }
+      } else {
+        next.delete(name);
       }
-      return next;
-    });
-  }, []);
+      setCollapsedLibraries(next);
+    },
+    [collapsedLibraries, groups, onSelectItems, selectedItems],
+  );
 
   const onItemSelectToggle = useCallback(
     (id: LibraryItem["id"], event: React.MouseEvent) => {
       const shouldSelect = !selectedItems.includes(id);
-      // must match the display order for shift-range selection
+      // must match the visible display order for shift-range selection
       const orderedItems = [
         ...groups.personal,
-        ...groups.libraries.flatMap((library) => library.items),
+        ...groups.libraries.flatMap((library) =>
+          collapsedLibraries.has(library.name) ? [] : library.items,
+        ),
         ...groups.published,
       ];
       if (shouldSelect) {
@@ -185,7 +201,13 @@ export default function LibraryMenuItems({
         onSelectItems(selectedItems.filter((_id) => _id !== id));
       }
     },
-    [groups, lastSelectedItem, onSelectItems, selectedItems],
+    [
+      collapsedLibraries,
+      groups,
+      lastSelectedItem,
+      onSelectItems,
+      selectedItems,
+    ],
   );
 
   useEffect(() => {

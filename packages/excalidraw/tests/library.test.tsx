@@ -477,6 +477,58 @@ describe("library menu sections", () => {
     });
   });
 
+  const isUnitSelected = (dragger: Element) =>
+    dragger
+      .closest(".library-unit")!
+      .classList.contains("library-unit--selected");
+
+  it("shift-range-select skips items in collapsed sections", async () => {
+    const container = await openLibraryWithSections();
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Beta")!);
+    // visible display order: p1, a1, a2 (b1 is collapsed)
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    expect(draggers).toHaveLength(3);
+    fireEvent.click(draggers[0], { shiftKey: true });
+    fireEvent.click(draggers[1], { shiftKey: true });
+
+    await waitFor(() => {
+      expect(Array.from(draggers).map(isUnitSelected)).toEqual([
+        true,
+        true,
+        false,
+      ]);
+    });
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Beta")!);
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll(".library-unit--selected"),
+      ).toHaveLength(2);
+    });
+  });
+
+  it("collapsing a section deselects its items", async () => {
+    const container = await openLibraryWithSections();
+    // display order: p1, b1, a1, a2
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    fireEvent.click(draggers[0], { shiftKey: true });
+    fireEvent.click(draggers[2], { shiftKey: true });
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll(".library-unit--selected"),
+      ).toHaveLength(3);
+    });
+
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Alpha")!);
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Alpha")!);
+
+    await waitFor(() => {
+      const selected = Array.from(
+        container.querySelectorAll(".library-unit__dragger"),
+      ).map(isUnitSelected);
+      expect(selected).toEqual([true, true, false, false]);
+    });
+  });
+
   it("section disappears when its items are removed", async () => {
     const container = await openLibraryWithSections();
     expect(queryByTestId(container, "library-section-toggle-Beta")).not.toBe(
