@@ -396,6 +396,103 @@ describe("library menu Escape (undocked sidebar)", () => {
   });
 });
 
+describe("library menu sections", () => {
+  // `b1` is listed first and `a*` are published, so the display order
+  // (Personal → Beta → Alpha) differs from the status-based order
+  const libraryItem = (
+    id: string,
+    libraryName?: string,
+    status: LibraryItem["status"] = "unpublished",
+  ): LibraryItem => ({
+    id,
+    status,
+    created: 1,
+    libraryName,
+    elements: [API.createElement({ type: "rectangle", id: `${id}-el` })],
+  });
+
+  const openLibraryWithSections = async () => {
+    const { container } = await render(<Excalidraw />);
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          libraryItem("b1", "Beta"),
+          libraryItem("p1"),
+          libraryItem("a1", "Alpha", "published"),
+          libraryItem("a2", "Alpha", "published"),
+        ],
+        openLibraryMenu: true,
+      }),
+    );
+    await waitFor(() => {
+      expect(container.querySelectorAll(".library-unit__dragger")).toHaveLength(
+        4,
+      );
+    });
+    return container;
+  };
+
+  it("renders a section per library in display order", async () => {
+    const container = await openLibraryWithSections();
+    const alpha = queryByTestId(container, "library-section-toggle-Alpha")!;
+    const beta = queryByTestId(container, "library-section-toggle-Beta")!;
+    expect(alpha).not.toBeNull();
+    expect(beta).not.toBeNull();
+    expect(
+      beta.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const headers = Array.from(
+      container.querySelectorAll(".library-menu-items-container__header"),
+    ).map((header) => header.textContent);
+    expect(headers).toContain("Personal Library");
+    expect(headers).not.toContain("Excalidraw Library");
+  });
+
+  it("collapsing a section hides its items", async () => {
+    const container = await openLibraryWithSections();
+    const toggle = queryByTestId(container, "library-section-toggle-Alpha")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(queryByTestId(container, "library-section-Alpha")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(queryByTestId(container, "library-section-Alpha")).not.toBeNull();
+  });
+
+  it("shift-range-select follows display order across sections", async () => {
+    const container = await openLibraryWithSections();
+    // display order: p1, b1, a1, a2
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    fireEvent.click(draggers[1], { shiftKey: true });
+    fireEvent.click(draggers[2], { shiftKey: true });
+
+    await waitFor(() => {
+      const isSelected = (idx: number) =>
+        draggers[idx]
+          .closest(".library-unit")!
+          .classList.contains("library-unit--selected");
+      expect([0, 1, 2, 3].map(isSelected)).toEqual([false, true, true, false]);
+    });
+  });
+
+  it("section disappears when its items are removed", async () => {
+    const container = await openLibraryWithSections();
+    expect(queryByTestId(container, "library-section-toggle-Beta")).not.toBe(
+      null,
+    );
+    await act(() =>
+      h.app.library.updateLibrary({ libraryItems: [libraryItem("p1")] }),
+    );
+    await waitFor(() => {
+      expect(queryByTestId(container, "library-section-toggle-Beta")).toBe(
+        null,
+      );
+    });
+  });
+});
+
 describe("distributeLibraryItemsOnSquareGrid()", () => {
   it("should distribute items on a grid", async () => {
     const createLibraryItem = (

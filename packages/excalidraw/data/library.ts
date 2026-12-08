@@ -167,6 +167,42 @@ export const getLibraryNameFromPath = (
   return name || undefined;
 };
 
+export type LibraryItemGroups = {
+  /** untagged items you've added yourself */
+  personal: LibraryItem[];
+  /** tagged items, grouped by library in order of first appearance */
+  libraries: { name: string; items: LibraryItem[] }[];
+  /** untagged published items (imported before items were tagged) */
+  published: LibraryItem[];
+};
+
+export const groupLibraryItems = (items: LibraryItems): LibraryItemGroups => {
+  const personal: LibraryItem[] = [];
+  const published: LibraryItem[] = [];
+  const libraries = new Map<string, LibraryItem[]>();
+
+  for (const item of items) {
+    if (item.libraryName) {
+      const libraryItems = libraries.get(item.libraryName);
+      if (libraryItems) {
+        libraryItems.push(item);
+      } else {
+        libraries.set(item.libraryName, [item]);
+      }
+    } else if (item.status === "published") {
+      published.push(item);
+    } else {
+      personal.push(item);
+    }
+  }
+
+  return {
+    personal,
+    libraries: Array.from(libraries, ([name, items]) => ({ name, items })),
+    published,
+  };
+};
+
 /** Merges otherItems into localItems. Unique items in otherItems array are
     sorted first. */
 export const mergeLibraryItems = (

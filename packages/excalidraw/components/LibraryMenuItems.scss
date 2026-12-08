@@ -98,6 +98,29 @@
         margin-top: 2rem;
       }
 
+      &--collapsible {
+        gap: 0.25rem;
+        margin-top: 0.75rem;
+        padding: 0;
+        border: 0;
+        border-radius: var(--border-radius-md);
+        background: none;
+        font-family: inherit;
+        text-align: start;
+        cursor: pointer;
+
+        svg {
+          width: 1em;
+          height: 1em;
+          flex-shrink: 0;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--focus-highlight-color);
+          outline-offset: 2px;
+        }
+      }
+
       &__hint {
         margin-left: auto;
         font-size: 10px;
@@ -111,6 +134,10 @@
           padding: 1px 3px;
         }
       }
+    }
+
+    &__library-section {
+      width: 100%;
     }
 
     &__grid {

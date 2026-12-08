@@ -18,6 +18,7 @@ import { duplicateElements } from "@excalidraw/element";
 import clsx from "clsx";
 
 import { deburr } from "../deburr";
+import { groupLibraryItems } from "../data/library";
 
 import { useLibraryCache } from "../hooks/useLibraryItemSvg";
 import { useScrollPosition } from "../hooks/useScrollPosition";
@@ -40,6 +41,7 @@ import { TextField } from "./TextField";
 import { useEditorInterface } from "./App.context";
 
 import { Button } from "./Button";
+import { chevronDownIcon, chevronRight } from "./icons";
 
 import type { ExcalidrawLibraryIds } from "../data/types";
 
@@ -116,20 +118,35 @@ export default function LibraryMenuItems({
     });
   }, [libraryItems, searchInputValue]);
 
-  const unpublishedItems = useMemo(
-    () => libraryItems.filter((item) => item.status !== "published"),
-    [libraryItems],
-  );
+  const groups = useMemo(() => groupLibraryItems(libraryItems), [libraryItems]);
+  const unpublishedItems = groups.personal;
+  const publishedItems = groups.published;
+  const hasOtherItems =
+    publishedItems.length > 0 || groups.libraries.length > 0;
 
-  const publishedItems = useMemo(
-    () => libraryItems.filter((item) => item.status === "published"),
-    [libraryItems],
-  );
+  const [collapsedLibraries, setCollapsedLibraries] = useState<
+    ReadonlySet<string>
+  >(new Set());
+
+  const toggleLibraryCollapsed = useCallback((name: string) => {
+    setCollapsedLibraries((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(name)) {
+        next.add(name);
+      }
+      return next;
+    });
+  }, []);
 
   const onItemSelectToggle = useCallback(
     (id: LibraryItem["id"], event: React.MouseEvent) => {
       const shouldSelect = !selectedItems.includes(id);
-      const orderedItems = [...unpublishedItems, ...publishedItems];
+      // must match the display order for shift-range selection
+      const orderedItems = [
+        ...groups.personal,
+        ...groups.libraries.flatMap((library) => library.items),
+        ...groups.published,
+      ];
       if (shouldSelect) {
         if (event.shiftKey && lastSelectedItem) {
           const rangeStart = orderedItems.findIndex(
@@ -168,13 +185,7 @@ export default function LibraryMenuItems({
         onSelectItems(selectedItems.filter((_id) => _id !== id));
       }
     },
-    [
-      lastSelectedItem,
-      onSelectItems,
-      publishedItems,
-      selectedItems,
-      unpublishedItems,
-    ],
+    [groups, lastSelectedItem, onSelectItems, selectedItems],
   );
 
   useEffect(() => {
@@ -273,13 +284,13 @@ export default function LibraryMenuItems({
       )}
       {!pendingElements.length && !unpublishedItems.length ? (
         <div className="library-menu-items__no-items">
-          {!publishedItems.length && (
+          {!hasOtherItems && (
             <div className="library-menu-items__no-items__label">
               {t("library.noItems")}
             </div>
           )}
           <div className="library-menu-items__no-items__hint">
-            {publishedItems.length > 0
+            {hasOtherItems
               ? t("library.hint_emptyPrivateLibrary")
               : t("library.hint_emptyLibrary")}
           </div>
@@ -308,6 +319,42 @@ export default function LibraryMenuItems({
           />
         </LibraryMenuSectionGrid>
       )}
+
+      {groups.libraries.map(({ name, items }) => {
+        const isExpanded = !collapsedLibraries.has(name);
+        return (
+          <React.Fragment key={name}>
+            <button
+              type="button"
+              className="library-menu-items-container__header library-menu-items-container__header--collapsible"
+              aria-expanded={isExpanded}
+              data-testid={`library-section-toggle-${name}`}
+              onClick={() => toggleLibraryCollapsed(name)}
+            >
+              {isExpanded ? chevronDownIcon : chevronRight}
+              <span>{name}</span>
+            </button>
+            {isExpanded && (
+              <div
+                className="library-menu-items-container__library-section"
+                data-testid={`library-section-${name}`}
+              >
+                <LibraryMenuSectionGrid>
+                  <LibraryMenuSection
+                    itemsRenderedPerBatch={itemsRenderedPerBatch}
+                    items={items}
+                    onItemSelectToggle={onItemSelectToggle}
+                    onItemDrag={onItemDrag}
+                    onClick={onItemClick}
+                    isItemSelected={isItemSelected}
+                    svgCache={svgCache}
+                  />
+                </LibraryMenuSectionGrid>
+              </div>
+            )}
+          </React.Fragment>
+        );
+      })}
 
       {publishedItems.length > 0 && (
         <div
@@ -386,9 +433,7 @@ export default function LibraryMenuItems({
     <div
       className="library-menu-items-container"
       style={
-        pendingElements.length ||
-        unpublishedItems.length ||
-        publishedItems.length
+        pendingElements.length || unpublishedItems.length || hasOtherItems
           ? { justifyContent: "flex-start" }
           : { borderBottom: 0 }
       }
@@ -426,7 +471,7 @@ export default function LibraryMenuItems({
         align="start"
         gap={1}
         style={{
-          flex: publishedItems.length > 0 ? 1 : "0 1 auto",
+          flex: hasOtherItems ? 1 : "0 1 auto",
           margin: IS_LIBRARY_EMPTY ? "auto" : 0,
         }}
         ref={libraryContainerRef}
