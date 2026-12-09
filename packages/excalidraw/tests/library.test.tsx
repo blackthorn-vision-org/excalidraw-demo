@@ -165,9 +165,71 @@ describe("library", () => {
           elements: [expect.objectContaining({ id: "A" })],
           id: expect.any(String),
           created: expect.any(Number),
+          libraryName: "fixture library",
         },
       ]);
     });
+  });
+
+  it("re-importing the same library does not duplicate items", async () => {
+    for (let i = 0; i < 2; i++) {
+      await API.drop([
+        {
+          kind: "file",
+          type: MIME_TYPES.excalidrawlib,
+          file: await API.loadFile("./fixtures/fixture_library.excalidrawlib"),
+        },
+      ]);
+      await waitFor(async () => {
+        expect(await h.app.library.getLatestLibrary()).toHaveLength(1);
+      });
+    }
+    const [item] = await h.app.library.getLatestLibrary();
+    expect(item.libraryName).toBe("fixture library");
+  });
+
+  it("updateLibrary tags only untagged items with libraryName", async () => {
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          {
+            id: "A",
+            status: "unpublished",
+            created: 1,
+            elements: [API.createElement({ type: "rectangle", id: "A1" })],
+          },
+          {
+            id: "B",
+            status: "unpublished",
+            created: 1,
+            libraryName: "Kept",
+            elements: [API.createElement({ type: "ellipse", id: "B1" })],
+          },
+        ],
+        libraryName: "New",
+        merge: true,
+      }),
+    );
+    const items = await h.app.library.getLatestLibrary();
+    expect(items.find((item) => item.id === "A")?.libraryName).toBe("New");
+    expect(items.find((item) => item.id === "B")?.libraryName).toBe("Kept");
+  });
+
+  it("updateLibrary without libraryName and non-File source leaves items untagged", async () => {
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          {
+            id: "A",
+            status: "unpublished",
+            created: 1,
+            elements: [API.createElement({ type: "rectangle", id: "A1" })],
+          },
+        ],
+      }),
+    );
+    const [item] = await h.app.library.getLatestLibrary();
+    expect(item).not.toHaveProperty("libraryName");
   });
 
   // NOTE: mocked to test logic, not actual drag&drop via UI
@@ -331,6 +393,155 @@ describe("library menu Escape (undocked sidebar)", () => {
     fireEvent.keyDown(searchInput, { key: KEYS.ESCAPE });
     expect(container.querySelector(".library-unit--selected")).toBe(null);
     expect(h.state.openSidebar).not.toBe(null);
+  });
+});
+
+describe("library menu sections", () => {
+  // `b1` is listed first and `a*` are published, so the display order
+  // (Personal → Beta → Alpha) differs from the status-based order
+  const libraryItem = (
+    id: string,
+    libraryName?: string,
+    status: LibraryItem["status"] = "unpublished",
+  ): LibraryItem => ({
+    id,
+    status,
+    created: 1,
+    libraryName,
+    elements: [API.createElement({ type: "rectangle", id: `${id}-el` })],
+  });
+
+  const openLibraryWithSections = async () => {
+    const { container } = await render(<Excalidraw />);
+    await act(() =>
+      h.app.library.updateLibrary({
+        libraryItems: [
+          libraryItem("b1", "Beta"),
+          libraryItem("p1"),
+          libraryItem("a1", "Alpha", "published"),
+          libraryItem("a2", "Alpha", "published"),
+        ],
+        openLibraryMenu: true,
+      }),
+    );
+    await waitFor(() => {
+      expect(container.querySelectorAll(".library-unit__dragger")).toHaveLength(
+        4,
+      );
+    });
+    return container;
+  };
+
+  it("renders a section per library in display order", async () => {
+    const container = await openLibraryWithSections();
+    const alpha = queryByTestId(container, "library-section-toggle-Alpha")!;
+    const beta = queryByTestId(container, "library-section-toggle-Beta")!;
+    expect(alpha).not.toBeNull();
+    expect(beta).not.toBeNull();
+    expect(
+      beta.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const headers = Array.from(
+      container.querySelectorAll(".library-menu-items-container__header"),
+    ).map((header) => header.textContent);
+    expect(headers).toContain("Personal Library");
+    expect(headers).not.toContain("Excalidraw Library");
+  });
+
+  it("collapsing a section hides its items", async () => {
+    const container = await openLibraryWithSections();
+    const toggle = queryByTestId(container, "library-section-toggle-Alpha")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(queryByTestId(container, "library-section-Alpha")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(queryByTestId(container, "library-section-Alpha")).not.toBeNull();
+  });
+
+  it("shift-range-select follows display order across sections", async () => {
+    const container = await openLibraryWithSections();
+    // display order: p1, b1, a1, a2
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    fireEvent.click(draggers[1], { shiftKey: true });
+    fireEvent.click(draggers[2], { shiftKey: true });
+
+    await waitFor(() => {
+      const isSelected = (idx: number) =>
+        draggers[idx]
+          .closest(".library-unit")!
+          .classList.contains("library-unit--selected");
+      expect([0, 1, 2, 3].map(isSelected)).toEqual([false, true, true, false]);
+    });
+  });
+
+  const isUnitSelected = (dragger: Element) =>
+    dragger
+      .closest(".library-unit")!
+      .classList.contains("library-unit--selected");
+
+  it("shift-range-select skips items in collapsed sections", async () => {
+    const container = await openLibraryWithSections();
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Beta")!);
+    // visible display order: p1, a1, a2 (b1 is collapsed)
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    expect(draggers).toHaveLength(3);
+    fireEvent.click(draggers[0], { shiftKey: true });
+    fireEvent.click(draggers[1], { shiftKey: true });
+
+    await waitFor(() => {
+      expect(Array.from(draggers).map(isUnitSelected)).toEqual([
+        true,
+        true,
+        false,
+      ]);
+    });
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Beta")!);
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll(".library-unit--selected"),
+      ).toHaveLength(2);
+    });
+  });
+
+  it("collapsing a section deselects its items", async () => {
+    const container = await openLibraryWithSections();
+    // display order: p1, b1, a1, a2
+    const draggers = container.querySelectorAll(".library-unit__dragger");
+    fireEvent.click(draggers[0], { shiftKey: true });
+    fireEvent.click(draggers[2], { shiftKey: true });
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll(".library-unit--selected"),
+      ).toHaveLength(3);
+    });
+
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Alpha")!);
+    fireEvent.click(queryByTestId(container, "library-section-toggle-Alpha")!);
+
+    await waitFor(() => {
+      const selected = Array.from(
+        container.querySelectorAll(".library-unit__dragger"),
+      ).map(isUnitSelected);
+      expect(selected).toEqual([true, true, false, false]);
+    });
+  });
+
+  it("section disappears when its items are removed", async () => {
+    const container = await openLibraryWithSections();
+    expect(queryByTestId(container, "library-section-toggle-Beta")).not.toBe(
+      null,
+    );
+    await act(() =>
+      h.app.library.updateLibrary({ libraryItems: [libraryItem("p1")] }),
+    );
+    await waitFor(() => {
+      expect(queryByTestId(container, "library-section-toggle-Beta")).toBe(
+        null,
+      );
+    });
   });
 });
 

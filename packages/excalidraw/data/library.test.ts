@@ -1,4 +1,10 @@
-import { validateLibraryUrl } from "./library";
+import {
+  getLibraryNameFromPath,
+  groupLibraryItems,
+  validateLibraryUrl,
+} from "./library";
+
+import type { LibraryItem } from "../types";
 
 describe("validateLibraryUrl", () => {
   it("should validate hostname & pathname", () => {
@@ -101,5 +107,58 @@ describe("validateLibraryUrl", () => {
         "excalidraw.com/specific/path",
       ]),
     ).toThrow();
+  });
+});
+
+describe("getLibraryNameFromPath", () => {
+  it("derives a readable name from file names and URLs", () => {
+    expect(getLibraryNameFromPath("aws-architecture-icons.excalidrawlib")).toBe(
+      "aws architecture icons",
+    );
+    expect(getLibraryNameFromPath("my_shapes.json")).toBe("my shapes");
+    expect(getLibraryNameFromPath("Flow%20Charts.excalidrawlib")).toBe(
+      "Flow Charts",
+    );
+    expect(
+      getLibraryNameFromPath(
+        "https://libraries.excalidraw.com/libraries/youritjang/aws-icons.excalidrawlib?v=2#x",
+      ),
+    ).toBe("aws icons");
+    expect(
+      getLibraryNameFromPath(
+        "https://example.com/libs/aws-icons.excalidrawlib/",
+      ),
+    ).toBe("aws icons");
+  });
+
+  it("returns undefined when nothing is left, and never throws", () => {
+    expect(getLibraryNameFromPath(".excalidrawlib")).toBeUndefined();
+    expect(getLibraryNameFromPath("")).toBeUndefined();
+    expect(getLibraryNameFromPath("%E0%A4%A")).toBe("%E0%A4%A");
+  });
+});
+
+describe("groupLibraryItems", () => {
+  const item = (
+    id: string,
+    libraryName?: string,
+    status: LibraryItem["status"] = "unpublished",
+  ): LibraryItem => ({ id, status, created: 1, elements: [], libraryName });
+
+  it("splits items into personal, per-library and published groups", () => {
+    const p1 = item("p1");
+    const a1 = item("a1", "A");
+    const b1 = item("b1", "B", "published");
+    const a2 = item("a2", "A");
+    const x1 = item("x1", undefined, "published");
+
+    expect(groupLibraryItems([p1, a1, b1, a2, x1])).toEqual({
+      personal: [p1],
+      libraries: [
+        { name: "A", items: [a1, a2] },
+        { name: "B", items: [b1] },
+      ],
+      published: [x1],
+    });
   });
 });

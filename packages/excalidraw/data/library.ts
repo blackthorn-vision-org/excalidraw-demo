@@ -140,6 +140,69 @@ const isUniqueItem = (
   });
 };
 
+/**
+ * Derives a human-readable library name from a file name or library URL,
+ * e.g. `.../aws-architecture-icons.excalidrawlib?v=2` → "aws architecture icons".
+ */
+export const getLibraryNameFromPath = (
+  pathOrUrl: string,
+): string | undefined => {
+  let path = pathOrUrl;
+  try {
+    path = new URL(pathOrUrl).pathname;
+  } catch {
+    // not an absolute URL, treat as a file name/path
+  }
+  let segment = path.split("/").filter(Boolean).pop() ?? "";
+  try {
+    segment = decodeURIComponent(segment);
+  } catch {
+    // malformed escape sequence, keep as-is
+  }
+  const name = segment
+    .replace(/\.(excalidrawlib|json)$/i, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name || undefined;
+};
+
+export type LibraryItemGroups = {
+  /** untagged items you've added yourself */
+  personal: LibraryItem[];
+  /** tagged items, grouped by library in order of first appearance */
+  libraries: { name: string; items: LibraryItem[] }[];
+  /** untagged published items (imported before items were tagged) */
+  published: LibraryItem[];
+};
+
+export const groupLibraryItems = (items: LibraryItems): LibraryItemGroups => {
+  const personal: LibraryItem[] = [];
+  const published: LibraryItem[] = [];
+  const libraries = new Map<string, LibraryItem[]>();
+
+  for (const item of items) {
+    if (item.libraryName) {
+      const libraryItems = libraries.get(item.libraryName);
+      if (libraryItems) {
+        libraryItems.push(item);
+      } else {
+        libraries.set(item.libraryName, [item]);
+      }
+    } else if (item.status === "published") {
+      published.push(item);
+    } else {
+      personal.push(item);
+    }
+  }
+
+  return {
+    personal,
+    libraries: Array.from(libraries, ([name, items]) => ({ name, items })),
+    published,
+  };
+};
+
 /** Merges otherItems into localItems. Unique items in otherItems array are
     sorted first. */
 export const mergeLibraryItems = (
@@ -290,12 +353,16 @@ class Library {
     merge = false,
     openLibraryMenu = false,
     defaultStatus = "unpublished",
+    libraryName,
   }: {
     libraryItems: LibraryItemsSource;
     merge?: boolean;
     prompt?: boolean;
     openLibraryMenu?: boolean;
     defaultStatus?: "unpublished" | "published";
+    /** tags imported items that don't have a `libraryName` yet. Defaults to
+        a name derived from the file name when importing a `File`. */
+    libraryName?: string;
   }): Promise<LibraryItems> => {
     if (openLibraryMenu) {
       this.app.setState({
@@ -317,6 +384,19 @@ class Library {
             nextItems = await loadLibraryFromBlob(source, defaultStatus);
           } else {
             nextItems = restoreLibraryItems(source, defaultStatus);
+          }
+
+          const nextLibraryName =
+            libraryName ??
+            (source instanceof File
+              ? getLibraryNameFromPath(source.name)
+              : undefined);
+          if (nextLibraryName) {
+            nextItems = nextItems.map((item) =>
+              item.libraryName
+                ? item
+                : { ...item, libraryName: nextLibraryName },
+            );
           }
           if (
             !prompt ||
@@ -756,6 +836,7 @@ export const useHandleLibrary = (
           prompt: shouldPrompt,
           merge: true,
           defaultStatus: "published",
+          libraryName: getLibraryNameFromPath(libraryUrl),
           openLibraryMenu: true,
         });
       } catch (error: any) {

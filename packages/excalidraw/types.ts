@@ -541,6 +541,8 @@ export type LibraryItem = {
   /** timestamp in epoch (ms) */
   created: number;
   name?: string;
+  /** name of the library the item was imported from */
+  libraryName?: string;
   error?: string;
 };
 export type LibraryItems = readonly LibraryItem[];

@@ -1436,7 +1436,15 @@ const restoreLibraryItem = (libraryItem: LibraryItem): LibraryItem | null => {
   const elements = getNonDeletedElements(
     restoreElements(libraryItem.elements, null),
   );
-  return elements.length ? { ...libraryItem, elements } : null;
+  if (!elements.length) {
+    return null;
+  }
+  const { libraryName, ...rest } = libraryItem;
+  const trimmedLibraryName =
+    typeof libraryName === "string" ? libraryName.trim() : "";
+  return trimmedLibraryName
+    ? { ...rest, elements, libraryName: trimmedLibraryName }
+    : { ...rest, elements };
 };
 
 export const restoreLibraryItems = (
